@@ -110,8 +110,14 @@ function lastSpreadsheetArgs() {
 }
 
 // The only UI-specific part: find the month control by its current label.
+// Until the month list loads, the Compare label belongs to a disabled
+// placeholder, so wait for the enabled control.
 async function findMonthTrigger(label: string) {
-  return screen.findByRole('button', { name: label });
+  return waitFor(() => {
+    const trigger = screen.getByRole('button', { name: label });
+    expect(trigger).toBeEnabled();
+    return trigger;
+  });
 }
 
 async function pickMonth(
@@ -146,7 +152,7 @@ describe('Spending analysis month controls', () => {
     expect(
       await screen.findByRole('button', { name: 'Live' }),
     ).toBeInTheDocument();
-    await pickMonth(user, await findMonthTrigger('January 2017'), 'March 2017');
+    await pickMonth(user, await findMonthTrigger('Jan 2017'), 'March 2017');
 
     await waitFor(() => {
       expect(lastSpreadsheetArgs()).toMatchObject({
@@ -161,7 +167,7 @@ describe('Spending analysis month controls', () => {
     const user = userEvent.setup();
     renderSpending();
 
-    await pickMonth(user, await findMonthTrigger('January 2017'), 'March 2017');
+    await pickMonth(user, await findMonthTrigger('Jan 2017'), 'March 2017');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(mocks.mutate).toHaveBeenCalledWith(
@@ -184,11 +190,7 @@ describe('Spending analysis month controls', () => {
     const user = userEvent.setup();
     renderSpending();
 
-    await pickMonth(
-      user,
-      await findMonthTrigger('December 2016'),
-      'February 2016',
-    );
+    await pickMonth(user, await findMonthTrigger('Dec 2016'), 'February 2016');
 
     await waitFor(() => {
       expect(lastSpreadsheetArgs()).toMatchObject({
@@ -203,7 +205,7 @@ describe('Spending analysis month controls', () => {
     const user = userEvent.setup();
     renderSpending();
 
-    await findMonthTrigger('December 2016');
+    await findMonthTrigger('Dec 2016');
     await user.click(screen.getByRole('button', { name: 'Average' }));
     await user.click(await findMonthTrigger('Last 3 months'));
 
@@ -225,7 +227,7 @@ describe('Spending analysis month controls', () => {
     const user = userEvent.setup();
     renderSpending();
 
-    await findMonthTrigger('December 2016');
+    await findMonthTrigger('Dec 2016');
     // The mode button and the disabled "to" control are both named "Budgeted".
     await user.click(screen.getByRole('button', { name: 'Budgeted' }));
 
@@ -242,16 +244,61 @@ describe('Spending analysis month controls', () => {
     const user = userEvent.setup();
     renderSpending();
 
-    await pickMonth(
-      user,
-      await findMonthTrigger('December 2016'),
-      'February 2016',
-    );
+    await pickMonth(user, await findMonthTrigger('Dec 2016'), 'February 2016');
     await user.click(screen.getByRole('button', { name: 'Average' }));
     await user.click(screen.getAllByRole('button', { name: 'Budgeted' })[0]);
     await user.click(screen.getByRole('button', { name: 'Single month' }));
 
     expect(lastSpreadsheetArgs()).toMatchObject({ compareTo: '2016-02' });
-    expect(await findMonthTrigger('February 2016')).toBeInTheDocument();
+    expect(await findMonthTrigger('Feb 2016')).toBeInTheDocument();
+  });
+
+  it('disables months outside the transaction range in the Compare picker', async () => {
+    const user = userEvent.setup();
+    renderSpending();
+
+    await user.click(await findMonthTrigger('Jan 2017'));
+
+    expect(screen.getByRole('button', { name: 'June 2017' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'July 2017' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+
+    expect(screen.getByRole('button', { name: 'February 2016' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'January 2016' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+  });
+
+  it('re-picking the current Compare month changes nothing and stays Live', async () => {
+    const user = userEvent.setup();
+    renderSpending();
+
+    await user.click(await findMonthTrigger('Jan 2017'));
+    const callsBefore = mocks.createSpendingSpreadsheet.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'January 2017' }));
+
+    expect(mocks.createSpendingSpreadsheet).toHaveBeenCalledTimes(callsBefore);
+    expect(screen.getByRole('button', { name: 'Live' })).toBeInTheDocument();
+  });
+
+  it('shows the Compare month as a disabled button until the month list loads', async () => {
+    // The transaction lookups never resolve, so the month list stays empty.
+    mocks.send.mockImplementation(() => new Promise(() => undefined));
+    renderSpending();
+
+    expect(
+      await screen.findByRole('button', { name: 'Jan 2017' }),
+    ).toBeDisabled();
+  });
+
+  it('shows the single-month "to" month as a disabled button until the month list loads', async () => {
+    // The transaction lookups never resolve, so the month list stays empty.
+    mocks.send.mockImplementation(() => new Promise(() => undefined));
+    renderSpending();
+
+    expect(
+      await screen.findByRole('button', { name: 'Dec 2016' }),
+    ).toBeDisabled();
   });
 });
